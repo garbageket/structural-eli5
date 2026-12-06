@@ -1,0 +1,60 @@
+name: Built pages are committed
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  rebuild:
+    name: Run ./make.sh and compare
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Rebuild and fail if docs/ is stale
+        run: |
+          set -eu
+
+          # Hand-maintained, excluded from this check:
+          #   docs/eli5-20-retaining-walls.html
+          #   page 20, retaining walls. ./make.sh does not generate it.
+          page20="docs/eli5-20-retaining-walls.html"
+          echo "Excluded, hand-maintained: $page20 (page 20, retaining walls)"
+          if [ ! -f "$page20" ]; then
+            echo "Page 20 is hand-maintained and must stay at $page20"
+            exit 1
+          fi
+
+          if [ -d site ]; then
+            echo "site/ is a duplicate of docs/. Delete it. ./make.sh builds into docs/."
+            exit 1
+          fi
+
+          ./make.sh
+
+          # Put the committed hand-maintained page back, so this check does
+          # not fail if a generator overwrites page 20.
+          git checkout -- "$page20"
+
+          if ! git diff --exit-code -- docs; then
+            echo "Committed pages differ from a fresh build. Run ./make.sh and commit."
+            git diff --stat -- docs
+            exit 1
+          fi
+          status="$(git status --porcelain -- docs)"
+          if [ -n "$status" ]; then
+            echo "A rebuild created or removed files under docs/. Run ./make.sh and commit."
+            printf '%s\n' "$status"
+            exit 1
+          fi
